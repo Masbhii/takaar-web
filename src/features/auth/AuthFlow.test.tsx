@@ -1,0 +1,141 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import { apiRequest } from '../../api/client';
+import { AppRoutes } from '../../App';
+import { AuthProvider } from '../../auth/AuthContext';
+import { TOKEN_STORAGE_KEY } from '../../auth/authContextStore';
+import { createTestJwt } from '../../test/jwtHelper';
+import { server } from '../../test/msw/server';
+
+function renderTestApp(initialEntries: string[] = ['/']) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <MemoryRouter initialEntries={initialEntries}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('Authentication and route protection', () => {
+  it('signs in with valid credentials and displays user badge and API health', async () => {
+    const user = userEvent.setup();
+    renderTestApp(['/login']);
+
+    await user.type(screen.getByLabelText('Username'), 'admin');
+    await user.type(screen.getByLabelText('Password'), 'admin123');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('admin')).toBeInTheDocument();
+    expect(screen.getByText('ADMIN')).toBeInTheDocument();
+    expect(await screen.findByText('API Online')).toBeInTheDocument();
+    expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('shows RFC 9457 UNAUTHENTICATED banner on invalid credentials', async () => {
+    const user = userEvent.setup();
+    renderTestApp(['/login']);
+
+    await user.type(screen.getByLabelText('Username'), 'admin');
+    await user.type(screen.getByLabelText('Password'), 'wrong-password');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Invalid credentials');
+    expect(alert).toHaveTextContent('UNAUTHENTICATED');
+    expect(alert).toHaveTextContent('Username or password is incorrect.');
+    expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('redirects unauthenticated users to /login', async () => {
+    renderTestApp(['/items']);
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('redirects to /login and clears storage when stored JWT is expired', async () => {
+    const expiredJwt = createTestJwt({
+      sub: 'staff1',
+      role: 'STAFF',
+      exp: Math.floor(Date.now() / 1000) - 60,
+    });
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, expiredJwt);
+
+    renderTestApp(['/']);
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('clears session and redirects to /login when an authenticated API call returns 401', async () => {
+    const validJwt = createTestJwt({
+      sub: 'admin',
+      role: 'ADMIN',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, validJwt);
+
+    renderTestApp(['/']);
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+
+    server.use(
+      http.get('http://localhost:8080/api/v1/items/999', () => {
+        return HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Unauthorized',
+            status: 401,
+            detail: 'Token expired.',
+            code: 'UNAUTHENTICATED',
+          },
+          {
+            status: 401,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        );
+      }),
+    );
+
+    await act(async () => {
+      await expect(apiRequest('/api/v1/items/999')).rejects.toThrow('Token expired.');
+    });
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('signs out cleanly when clicking Sign out', async () => {
+    const user = userEvent.setup();
+    const validJwt = createTestJwt({
+      sub: 'viewer1',
+      role: 'VIEWER',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, validJwt);
+
+    renderTestApp(['/']);
+    expect(await screen.findByText('VIEWER')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Sign out/i }));
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+});
