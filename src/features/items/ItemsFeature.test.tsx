@@ -1,8 +1,9 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import type { CreateItemRequest, ItemResponse } from '../../api/types';
+import { COPY } from '../../copy/id';
 import { API_BASE, SAMPLE_ITEMS } from '../../test/msw/handlers';
 import { server } from '../../test/msw/server';
 import { renderApp, seedAuthSession } from '../../test/renderApp';
@@ -16,19 +17,42 @@ function getSampleItem(index: number): ItemResponse {
 }
 
 describe('Dashboard and Items Management', () => {
-  it('renders live dashboard summary cards, active opname banner, and recent movements', async () => {
+  it('renders live dashboard Hari ini cards, combined low-stock card, active opname banner, and recent movements', async () => {
     seedAuthSession('ADMIN');
-    renderApp(['/']);
+    renderApp(['/app']);
 
     expect(
-      await screen.findByText(/Active stock opname session: November Cycle Count/i),
+      await screen.findByText(COPY.dashboard.openOpnameBanner('November Cycle Count')),
     ).toBeInTheDocument();
+    expect(screen.getByText(COPY.dashboard.lowStockCombinedTitle('1'))).toBeInTheDocument();
+    expect(screen.getByText(COPY.dashboard.lowStockUnacknowledged('1'))).toBeInTheDocument();
     expect(screen.getByText('BOX-4030')).toBeInTheDocument();
     expect(screen.getByText('+50')).toBeInTheDocument();
     expect(screen.getByText('-12')).toBeInTheDocument();
   });
 
-  it('filters items by search query and Low Stock Only, and loads next cursor page', async () => {
+  it('shows Mulai di sini onboarding checklist on Beranda when there are no items or movements', async () => {
+    seedAuthSession('ADMIN');
+    server.use(
+      http.get(`${API_BASE}/api/v1/items`, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(`${API_BASE}/api/v1/movements`, () =>
+        HttpResponse.json({ items: [], nextCursor: null }),
+      ),
+      http.get(`${API_BASE}/api/v1/alerts/low-stock`, () =>
+        HttpResponse.json({ items: [], nextCursor: null }),
+      ),
+      http.get(`${API_BASE}/api/v1/alerts`, () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get(`${API_BASE}/api/v1/opname/sessions`, () =>
+        HttpResponse.json({ items: [], nextCursor: null }),
+      ),
+    );
+
+    renderApp(['/app']);
+    expect(await screen.findByText(COPY.dashboard.checklistTitle)).toBeInTheDocument();
+    expect(screen.getByText(COPY.dashboard.checklistSteps.addItem)).toBeInTheDocument();
+  });
+
+  it('filters items by search query and low-stock toggle, and loads next cursor page', async () => {
     const user = userEvent.setup();
     seedAuthSession('STAFF', 'staff1');
 
@@ -57,24 +81,26 @@ describe('Dashboard and Items Management', () => {
 
     renderApp(['/items']);
 
-    expect(await screen.findByText('BOX-4030')).toBeInTheDocument();
-    expect(screen.queryByText('TAPE-48MM')).not.toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    expect(await within(table).findByText('BOX-4030')).toBeInTheDocument();
+    expect(within(table).queryByText('TAPE-48MM')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(await screen.findByText('TAPE-48MM')).toBeInTheDocument();
-    expect(screen.getByText('End of list')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: COPY.common.loadMore }));
+    expect(await within(table).findByText('TAPE-48MM')).toBeInTheDocument();
+    expect(screen.getByText(COPY.common.endOfList)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Low Stock Only' }));
+    await user.click(screen.getByRole('button', { name: COPY.items.filterLowStock }));
     await waitFor(() => {
-      expect(screen.queryByText('BOX-4030')).not.toBeInTheDocument();
+      expect(within(screen.getByRole('table')).queryByText('BOX-4030')).not.toBeInTheDocument();
     });
-    expect(screen.getByText('TAPE-48MM')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('TAPE-48MM')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Low Stock Only' }));
-    await user.type(screen.getByLabelText('Search items'), 'BOX');
+    await user.click(screen.getByRole('button', { name: COPY.items.filterAll }));
+    await user.type(screen.getByLabelText(COPY.items.searchAria), 'BOX');
     await waitFor(() => {
-      expect(screen.getByText('BOX-4030')).toBeInTheDocument();
-      expect(screen.queryByText('TAPE-48MM')).not.toBeInTheDocument();
+      const currentTable = screen.getByRole('table');
+      expect(within(currentTable).getByText('BOX-4030')).toBeInTheDocument();
+      expect(within(currentTable).queryByText('TAPE-48MM')).not.toBeInTheDocument();
     });
   });
 
@@ -82,15 +108,18 @@ describe('Dashboard and Items Management', () => {
     seedAuthSession('VIEWER', 'viewer1');
     renderApp(['/items']);
 
-    expect(await screen.findByText('BOX-4030')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /New Item/i })).not.toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    expect(await within(table).findByText('BOX-4030')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: COPY.items.newItem })).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('link', { name: 'BOX-4030' }));
+    await user.click(within(table).getByRole('link', { name: 'BOX-4030' }));
 
     expect(await screen.findByText('Corrugated Box 40x30x20')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: COPY.items.editAction })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: COPY.items.deactivateAction }),
+    ).not.toBeInTheDocument();
   });
 
   it('displays inline SKU error when creating an item returns 409 SKU_ALREADY_EXISTS', async () => {
@@ -100,7 +129,7 @@ describe('Dashboard and Items Management', () => {
     server.use(
       http.post(`${API_BASE}/api/v1/items`, async ({ request }) => {
         const body = (await request.json()) as CreateItemRequest;
-        if (body.sku === 'BOX-4030') {
+        if ('sku' in body && body.sku === 'BOX-4030') {
           return HttpResponse.json(
             {
               type: 'about:blank',
@@ -117,13 +146,13 @@ describe('Dashboard and Items Management', () => {
     );
 
     renderApp(['/items']);
-    await user.click(await screen.findByRole('button', { name: /New Item/i }));
+    await user.click(await screen.findByRole('button', { name: COPY.items.newItem }));
 
-    await user.type(screen.getByLabelText('SKU'), 'BOX-4030');
-    await user.type(screen.getByLabelText('Name'), 'Duplicate Box');
-    await user.click(screen.getByRole('button', { name: 'Create item' }));
+    await user.type(screen.getByLabelText(COPY.items.skuLabel), 'BOX-4030');
+    await user.type(screen.getByLabelText(COPY.items.nameLabel), 'Kardus Duplikat');
+    await user.click(screen.getByRole('button', { name: COPY.items.createSubmit }));
 
-    expect(await screen.findByText('SKU BOX-4030 already exists.')).toBeInTheDocument();
+    expect(await screen.findByText(COPY.errors.byCode.SKU_ALREADY_EXISTS.detail)).toBeInTheDocument();
   });
 
   it('renders item audit diffs and lets ADMIN deactivate an item via confirmation dialog', async () => {
@@ -151,18 +180,20 @@ describe('Dashboard and Items Management', () => {
     renderApp(['/items/1']);
     expect(await screen.findByText('Corrugated Box 40x30x20')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Master-Data Audit Trail' }));
-    expect(await screen.findByText(/20 -> 30/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: COPY.items.tabAudit }));
+    expect(
+      await screen.findByText('admin mengubah batas minimum dari 20 menjadi 30.'),
+    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Deactivate' }));
-    const confirmButtons = screen.getAllByRole('button', { name: 'Deactivate' });
+    await user.click(screen.getByRole('button', { name: COPY.items.deactivateAction }));
+    const confirmButtons = screen.getAllByRole('button', { name: COPY.items.deactivateAction });
     const confirmButton = confirmButtons.at(-1);
     if (!confirmButton) {
       throw new Error('Confirm Deactivate button not found');
     }
     await user.click(confirmButton);
 
-    expect(await screen.findByText('Inactive')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reactivate' })).toBeInTheDocument();
+    expect(await screen.findByText(COPY.stockStatus.inactive)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: COPY.items.reactivateAction })).toBeInTheDocument();
   });
 });

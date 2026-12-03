@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { COPY } from '../../copy/id';
 import { API_BASE } from '../../test/msw/handlers';
 import { server } from '../../test/msw/server';
 import { renderApp, seedAuthSession } from '../../test/renderApp';
@@ -12,10 +13,13 @@ describe('Label Printing Studio', () => {
 
   beforeEach(() => {
     createObjectUrlSpy.mockReturnValue('blob:http://localhost:5173/mock-labels-pdf');
-    vi.stubGlobal('URL', Object.assign(URL, {
-      createObjectURL: createObjectUrlSpy,
-      revokeObjectURL: revokeObjectUrlSpy,
-    }));
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, {
+        createObjectURL: createObjectUrlSpy,
+        revokeObjectURL: revokeObjectUrlSpy,
+      }),
+    );
   });
 
   afterEach(() => {
@@ -50,17 +54,20 @@ describe('Label Printing Studio', () => {
     const { unmount } = renderApp(['/labels']);
 
     await user.click(await screen.findByText('BOX-4030'));
-    await user.click(screen.getByRole('button', { name: 'QR Code' }));
-    await user.click(screen.getByRole('button', { name: 'Slot 8 (start position 7)' }));
+    await user.click(screen.getByRole('button', { name: /Kode QR/i }));
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(COPY.labels.partialSheetToggle) }),
+    );
+    await user.click(screen.getByRole('button', { name: COPY.labels.gridSlotAria(8, 7) }));
 
-    const copiesInput = screen.getByLabelText(/Copies per Item/i);
+    const copiesInput = screen.getByLabelText(/Jumlah label per barang/i);
     await user.clear(copiesInput);
     await user.type(copiesInput, '3');
 
-    await user.click(screen.getByRole('button', { name: 'Generate PDF' }));
+    await user.click(screen.getByRole('button', { name: COPY.labels.generatePdf }));
 
     await waitFor(() => {
-      expect(screen.getByTitle('Generated label sheet PDF preview')).toBeInTheDocument();
+      expect(screen.getByTitle(COPY.labels.previewIframeTitle)).toBeInTheDocument();
     });
 
     expect(capturedAuth).toMatch(/^Bearer /);
@@ -70,7 +77,7 @@ describe('Label Printing Studio', () => {
       type: 'QR',
       startPosition: '7',
     });
-    expect(screen.getAllByRole('link', { name: 'Download PDF' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: COPY.labels.downloadPdf }).length).toBeGreaterThan(0);
 
     unmount();
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:http://localhost:5173/mock-labels-pdf');
@@ -80,13 +87,12 @@ describe('Label Printing Studio', () => {
     const user = userEvent.setup();
     seedAuthSession('ADMIN');
 
-    // Provide 6 active items so 6 * 90 = 540 > 500
     server.use(
       http.get(`${API_BASE}/api/v1/items`, () => {
         const sixItems = Array.from({ length: 6 }, (_, i) => ({
           id: i + 1,
           sku: `SKU-00${i + 1}`,
-          name: `Item ${i + 1}`,
+          name: `Barang ${i + 1}`,
           unit: 'pcs',
           quantity: 50,
           reorderLevel: 10,
@@ -101,22 +107,22 @@ describe('Label Printing Studio', () => {
 
     renderApp(['/labels']);
 
-    await user.click(await screen.findByRole('button', { name: /Select visible \(6\)/i }));
+    await user.click(await screen.findByRole('button', { name: COPY.labels.selectVisible(6) }));
 
-    const copiesInput = screen.getByLabelText(/Copies per Item/i);
+    const copiesInput = screen.getByLabelText(/Jumlah label per barang/i);
     await user.clear(copiesInput);
     await user.type(copiesInput, '90');
 
-    expect(await screen.findByText(/Maximum 500 labels per PDF request/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Generate PDF' })).toBeDisabled();
+    expect(await screen.findByText(/Maksimal 500 label sekali cetak/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: COPY.labels.generatePdf })).toBeDisabled();
   });
 
   it('shows read-only notice for VIEWER users', async () => {
     seedAuthSession('VIEWER', 'viewer1');
     renderApp(['/labels']);
 
-    expect(await screen.findByText('Label printing restricted')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Generate PDF' })).not.toBeInTheDocument();
+    expect(await screen.findByText(COPY.labels.restrictedTitle)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: COPY.labels.generatePdf })).not.toBeInTheDocument();
   });
 
   it('displays ProblemBanner when backend returns 422 VALIDATION_FAILED', async () => {
@@ -141,10 +147,10 @@ describe('Label Printing Studio', () => {
     renderApp(['/labels']);
 
     await user.click(await screen.findByText('BOX-4030'));
-    await user.click(screen.getByRole('button', { name: 'Generate PDF' }));
+    await user.click(screen.getByRole('button', { name: COPY.labels.generatePdf }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('VALIDATION_FAILED');
-    expect(alert).toHaveTextContent('SKU contains characters unsupported by CODE128.');
+    expect(alert).toHaveAttribute('data-error-code', 'VALIDATION_FAILED');
+    expect(alert).toHaveTextContent(COPY.errors.byCode.VALIDATION_FAILED.title);
   });
 });

@@ -16,67 +16,107 @@ import {
   listItemMovements,
   reactivateItem,
 } from '../../api/endpoints/items';
-import type { ItemAuditAction, MovementType } from '../../api/types';
+import type { ItemAuditAction, ItemAuditResponse, MovementType } from '../../api/types';
 import { useAuth } from '../../auth/authContextStore';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { KeysetLoadMore } from '../../components/KeysetLoadMore';
 import { ProblemBanner } from '../../components/ProblemBanner';
 import { StatusBadge, type BadgeTone } from '../../components/StatusBadge';
+import { StockStatus } from '../../components/StockStatus';
+import { COPY } from '../../copy/id';
 import { formatDateTime, formatSignedDelta } from '../../utils/format';
+import { useRecordStock } from '../movements/recordStockStore';
 import { ItemFormModal } from './ItemFormModal';
-import { MovementModal } from './MovementModal';
 
 type DetailTab = 'movements' | 'audit';
 
 const MOVEMENT_TONE: Record<MovementType, BadgeTone> = {
   IN: 'emerald',
   OUT: 'rose',
-  ADJUSTMENT: 'indigo',
+  ADJUSTMENT: 'teal',
 };
 
 const AUDIT_ACTION_TONE: Record<ItemAuditAction, BadgeTone> = {
   CREATE: 'emerald',
-  UPDATE: 'indigo',
+  UPDATE: 'teal',
   DEACTIVATE: 'rose',
   REACTIVATE: 'emerald',
 };
 
 function formatScalar(value: unknown): string {
-  if (value === null || value === undefined) return 'null';
+  if (value === null || value === undefined) return '—';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return String(value);
   }
   return JSON.stringify(value);
 }
 
-interface DiffLine {
-  field: string;
-  rendered: string;
-}
+function buildAuditSentences(entry: ItemAuditResponse): string[] {
+  if (entry.action === 'CREATE') {
+    return [COPY.items.auditSentenceCreate(entry.actor)];
+  }
+  if (entry.action === 'DEACTIVATE') {
+    return [COPY.items.auditSentenceDeactivate(entry.actor)];
+  }
+  if (entry.action === 'REACTIVATE') {
+    return [COPY.items.auditSentenceReactivate(entry.actor)];
+  }
 
-function formatAuditChanges(changes: Record<string, unknown>): DiffLine[] {
-  return Object.entries(changes).map(([field, raw]) => {
+  const sentences: string[] = [];
+  for (const [field, raw] of Object.entries(entry.changes)) {
+    const fieldLabel = COPY.items.auditFieldLabels[field] ?? field;
     if (Array.isArray(raw) && raw.length === 2) {
-      return {
-        field,
-        rendered: `${formatScalar(raw[0])} -> ${formatScalar(raw[1])}`,
-      };
+      sentences.push(
+        COPY.items.auditSentenceChange(
+          entry.actor,
+          fieldLabel,
+          formatScalar(raw[0]),
+          formatScalar(raw[1]),
+        ),
+      );
+      continue;
     }
     if (typeof raw === 'object' && raw !== null) {
       const rec = raw as Record<string, unknown>;
       if ('from' in rec && 'to' in rec) {
-        return { field, rendered: `${formatScalar(rec.from)} -> ${formatScalar(rec.to)}` };
+        sentences.push(
+          COPY.items.auditSentenceChange(
+            entry.actor,
+            fieldLabel,
+            formatScalar(rec.from),
+            formatScalar(rec.to),
+          ),
+        );
+        continue;
       }
       if ('old' in rec && 'new' in rec) {
-        return { field, rendered: `${formatScalar(rec.old)} -> ${formatScalar(rec.new)}` };
+        sentences.push(
+          COPY.items.auditSentenceChange(
+            entry.actor,
+            fieldLabel,
+            formatScalar(rec.old),
+            formatScalar(rec.new),
+          ),
+        );
+        continue;
       }
       if ('before' in rec && 'after' in rec) {
-        return { field, rendered: `${formatScalar(rec.before)} -> ${formatScalar(rec.after)}` };
+        sentences.push(
+          COPY.items.auditSentenceChange(
+            entry.actor,
+            fieldLabel,
+            formatScalar(rec.before),
+            formatScalar(rec.after),
+          ),
+        );
+        continue;
       }
     }
-    return { field, rendered: formatScalar(raw) };
-  });
+    sentences.push(`${entry.actor} memperbarui ${fieldLabel}: ${formatScalar(raw)}.`);
+  }
+
+  return sentences;
 }
 
 export function ItemDetailPage() {
@@ -87,11 +127,11 @@ export function ItemDetailPage() {
   const { hasRole } = useAuth();
   const isAdmin = hasRole('ADMIN');
   const canRecordMovement = hasRole('ADMIN', 'STAFF');
+  const { openRecordStock } = useRecordStock();
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<DetailTab>('movements');
   const [editOpen, setEditOpen] = useState(false);
-  const [movementOpen, setMovementOpen] = useState(false);
   const [toggleConfirmOpen, setToggleConfirmOpen] = useState(false);
 
   const itemQuery = useQuery({
@@ -136,9 +176,9 @@ export function ItemDetailPage() {
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-          <span>Back to items</span>
+          <span>{COPY.common.backToItems}</span>
         </Link>
-        <ProblemBanner error={new Error('Invalid item ID.')} />
+        <ProblemBanner error={new Error(COPY.items.detailInvalidId)} />
       </div>
     );
   }
@@ -155,7 +195,7 @@ export function ItemDetailPage() {
           className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-          <span>Back to items</span>
+          <span>{COPY.common.backToItems}</span>
         </Link>
       </div>
 
@@ -163,7 +203,7 @@ export function ItemDetailPage() {
 
       {itemQuery.isLoading ? (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Loading item details...
+          {COPY.common.loading}
         </div>
       ) : item ? (
         <>
@@ -172,14 +212,11 @@ export function ItemDetailPage() {
               <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-medium text-slate-500">{item.sku}</span>
-                  {!item.active ? (
-                    <StatusBadge tone="slate">Inactive</StatusBadge>
-                  ) : (
-                    <StatusBadge tone="emerald">Active</StatusBadge>
-                  )}
-                  {item.active && item.lowStock ? (
-                    <StatusBadge tone="amber">Low Stock</StatusBadge>
-                  ) : null}
+                  <StockStatus
+                    active={item.active}
+                    quantity={item.quantity}
+                    lowStock={item.lowStock}
+                  />
                 </div>
                 <h2 className="text-lg font-semibold tracking-tight text-slate-900">{item.name}</h2>
               </div>
@@ -190,18 +227,22 @@ export function ItemDetailPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setMovementOpen(true);
+                        openRecordStock({ item, initialType: 'IN' });
                       }}
                       disabled={!item.active}
                       title={
                         item.active
-                          ? 'Record a stock movement'
-                          : 'Reactivate item to record stock movements'
+                          ? COPY.items.recordMovementAction
+                          : COPY.items.recordDisabledHint
                       }
-                      className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      <span>Record Movement</span>
+                      <ArrowLeftRight
+                        className="h-3.5 w-3.5"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>{COPY.items.recordMovementAction}</span>
                     </button>
                   ) : null}
 
@@ -212,10 +253,10 @@ export function ItemDetailPage() {
                         onClick={() => {
                           setEditOpen(true);
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
                       >
                         <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                        <span>Edit</span>
+                        <span>{COPY.items.editAction}</span>
                       </button>
 
                       {item.active ? (
@@ -225,10 +266,10 @@ export function ItemDetailPage() {
                             toggleActiveMutation.reset();
                             setToggleConfirmOpen(true);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
                         >
                           <Power className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                          <span>Deactivate</span>
+                          <span>{COPY.items.deactivateAction}</span>
                         </button>
                       ) : (
                         <button
@@ -237,10 +278,10 @@ export function ItemDetailPage() {
                             toggleActiveMutation.reset();
                             setToggleConfirmOpen(true);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
                         >
                           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                          <span>Reactivate</span>
+                          <span>{COPY.items.reactivateAction}</span>
                         </button>
                       )}
                     </>
@@ -251,27 +292,27 @@ export function ItemDetailPage() {
 
             <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-200 pt-4 sm:grid-cols-4">
               <div>
-                <dt className="text-xs font-medium text-slate-500">Current Stock</dt>
+                <dt className="text-xs font-medium text-slate-500">{COPY.items.currentStock}</dt>
                 <dd className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
                   {item.quantity}{' '}
                   <span className="text-xs font-normal text-slate-500">{item.unit}</span>
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">Reorder Level</dt>
+                <dt className="text-xs font-medium text-slate-500">{COPY.table.reorderLevel}</dt>
                 <dd className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
                   {item.reorderLevel}{' '}
                   <span className="text-xs font-normal text-slate-500">{item.unit}</span>
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">Created</dt>
+                <dt className="text-xs font-medium text-slate-500">{COPY.items.created}</dt>
                 <dd className="mt-1 text-sm text-slate-700 tabular-nums">
                   {formatDateTime(item.createdAt)}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">Last Updated</dt>
+                <dt className="text-xs font-medium text-slate-500">{COPY.items.updated}</dt>
                 <dd className="mt-1 text-sm text-slate-700 tabular-nums">
                   {formatDateTime(item.updatedAt)}
                 </dd>
@@ -281,7 +322,7 @@ export function ItemDetailPage() {
 
           <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
             <div className="border-b border-slate-200 px-4">
-              <div role="tablist" aria-label="Item history" className="flex gap-6">
+              <div role="tablist" aria-label={COPY.items.tabListAria} className="flex gap-6">
                 <button
                   type="button"
                   role="tab"
@@ -291,11 +332,11 @@ export function ItemDetailPage() {
                   }}
                   className={`border-b-2 py-3 text-sm font-medium transition-colors ${
                     activeTab === 'movements'
-                      ? 'border-indigo-600 text-indigo-700'
+                      ? 'border-teal-700 text-teal-800'
                       : 'border-transparent text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Stock Movements
+                  {COPY.items.tabMovements}
                 </button>
                 <button
                   type="button"
@@ -306,11 +347,11 @@ export function ItemDetailPage() {
                   }}
                   className={`border-b-2 py-3 text-sm font-medium transition-colors ${
                     activeTab === 'audit'
-                      ? 'border-indigo-600 text-indigo-700'
+                      ? 'border-teal-700 text-teal-800'
                       : 'border-transparent text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Master-Data Audit Trail
+                  {COPY.items.tabAudit}
                 </button>
               </div>
             </div>
@@ -322,13 +363,13 @@ export function ItemDetailPage() {
                     <ProblemBanner error={movementsQuery.error} />
                   </div>
                 ) : movementsQuery.isLoading ? (
-                  <div className="p-6 text-sm text-slate-500">Loading stock movements...</div>
+                  <div className="p-6 text-sm text-slate-500">{COPY.common.loading}</div>
                 ) : movements.length === 0 ? (
                   <div className="p-4">
                     <EmptyState
                       icon={ArrowLeftRight}
-                      title="No stock movements"
-                      description="Movements for this item will appear here once recorded."
+                      title={COPY.items.emptyItemMovementsTitle}
+                      description={COPY.items.emptyItemMovementsDesc}
                     />
                   </div>
                 ) : (
@@ -338,26 +379,31 @@ export function ItemDetailPage() {
                         <thead className="bg-slate-50 text-xs font-medium text-slate-500">
                           <tr>
                             <th scope="col" className="px-4 py-2.5 text-left">
-                              Timestamp
+                              {COPY.table.time}
                             </th>
                             <th scope="col" className="px-4 py-2.5 text-left">
-                              Type
+                              {COPY.table.type}
                             </th>
                             <th scope="col" className="px-4 py-2.5 text-right">
-                              Delta
+                              {COPY.table.delta}
                             </th>
                             <th scope="col" className="px-4 py-2.5 text-right">
-                              Balance
+                              {COPY.table.balance}
                             </th>
                             <th scope="col" className="px-4 py-2.5 text-left">
-                              Actor
+                              {COPY.table.actor}
                             </th>
                             <th scope="col" className="px-4 py-2.5 text-left">
-                              Reference
+                              {COPY.table.reference}
                             </th>
                             <th scope="col" className="px-4 py-2.5 text-left">
-                              Reason
+                              {COPY.table.reason}
                             </th>
+                            {canRecordMovement ? (
+                              <th scope="col" className="px-4 py-2.5 text-right">
+                                {COPY.table.action}
+                              </th>
+                            ) : null}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 bg-white">
@@ -368,7 +414,7 @@ export function ItemDetailPage() {
                               </td>
                               <td className="whitespace-nowrap px-4 py-2.5">
                                 <StatusBadge tone={MOVEMENT_TONE[movement.type]}>
-                                  {movement.type}
+                                  {COPY.movementTypes[movement.type]}
                                 </StatusBadge>
                               </td>
                               <td
@@ -390,6 +436,24 @@ export function ItemDetailPage() {
                               <td className="max-w-xs truncate px-4 py-2.5 text-xs text-slate-600">
                                 {movement.reason || '—'}
                               </td>
+                              {canRecordMovement ? (
+                                <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                                  <button
+                                    type="button"
+                                    disabled={!item.active}
+                                    onClick={() => {
+                                      openRecordStock({
+                                        item,
+                                        initialType: 'ADJUSTMENT',
+                                        correctionOfId: movement.id,
+                                      });
+                                    }}
+                                    className="min-h-8 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                                  >
+                                    {COPY.movements.correctionAction}
+                                  </button>
+                                </td>
+                              ) : null}
                             </tr>
                           ))}
                         </tbody>
@@ -413,26 +477,26 @@ export function ItemDetailPage() {
                     <ProblemBanner error={auditQuery.error} />
                   </div>
                 ) : auditQuery.isLoading ? (
-                  <div className="p-6 text-sm text-slate-500">Loading audit trail...</div>
+                  <div className="p-6 text-sm text-slate-500">{COPY.common.loading}</div>
                 ) : audits.length === 0 ? (
                   <div className="p-4">
                     <EmptyState
                       icon={History}
-                      title="No audit entries"
-                      description="Master-data changes for this item are tracked here."
+                      title={COPY.items.emptyAuditTitle}
+                      description={COPY.items.emptyAuditDesc}
                     />
                   </div>
                 ) : (
                   <>
                     <ul className="divide-y divide-slate-200">
                       {audits.map((entry) => {
-                        const diffs = formatAuditChanges(entry.changes);
+                        const sentences = buildAuditSentences(entry);
                         return (
                           <li key={entry.id} className="px-4 py-3.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
                                 <StatusBadge tone={AUDIT_ACTION_TONE[entry.action]}>
-                                  {entry.action}
+                                  {COPY.auditActions[entry.action]}
                                 </StatusBadge>
                                 <span className="text-xs font-medium text-slate-700">
                                   {entry.actor}
@@ -442,15 +506,10 @@ export function ItemDetailPage() {
                                 {formatDateTime(entry.createdAt)}
                               </span>
                             </div>
-                            {diffs.length > 0 ? (
-                              <ul className="mt-2 space-y-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700">
-                                {diffs.map((diff) => (
-                                  <li key={diff.field}>
-                                    <span className="font-semibold text-slate-900">
-                                      {diff.field}
-                                    </span>
-                                    : {diff.rendered}
-                                  </li>
+                            {sentences.length > 0 ? (
+                              <ul className="mt-2 space-y-1 text-sm text-slate-700">
+                                {sentences.map((sentence) => (
+                                  <li key={sentence}>{sentence}</li>
                                 ))}
                               </ul>
                             ) : null}
@@ -480,24 +539,16 @@ export function ItemDetailPage() {
             }}
           />
 
-          <MovementModal
-            open={movementOpen}
-            item={item}
-            onClose={() => {
-              setMovementOpen(false);
-            }}
-          />
-
           <ConfirmDialog
             open={toggleConfirmOpen}
-            title={item.active ? 'Deactivate item' : 'Reactivate item'}
+            title={item.active ? COPY.items.deactivateTitle : COPY.items.reactivateTitle}
             description={
               item.active
-                ? `Deactivating ${item.sku} prevents new stock movements until it is reactivated.`
-                : `Reactivating ${item.sku} re-enables stock movements and opname counts.`
+                ? COPY.items.deactivateDesc(item.sku)
+                : COPY.items.reactivateDesc(item.sku)
             }
-            confirmLabel={item.active ? 'Deactivate' : 'Reactivate'}
-            tone={item.active ? 'rose' : 'indigo'}
+            confirmLabel={item.active ? COPY.items.deactivateAction : COPY.items.reactivateAction}
+            tone={item.active ? 'rose' : 'teal'}
             isPending={toggleActiveMutation.isPending}
             error={toggleActiveMutation.error}
             onCancel={() => {

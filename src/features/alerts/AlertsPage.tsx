@@ -1,5 +1,12 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bell, Check } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  Bell,
+  Check,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { acknowledgeAlert, listAlerts, listLowStockItems } from '../../api/endpoints/alerts';
@@ -10,18 +17,21 @@ import { KeysetLoadMore } from '../../components/KeysetLoadMore';
 import { TableSkeleton } from '../../components/LoadingSkeleton';
 import { ProblemBanner } from '../../components/ProblemBanner';
 import { StatusBadge } from '../../components/StatusBadge';
+import { StockStatus } from '../../components/StockStatus';
 import { useToast } from '../../components/toastStore';
+import { COPY } from '../../copy/id';
 import { formatDateTime } from '../../utils/format';
-
-type AlertsTab = 'live' | 'history';
+import { useRecordStock } from '../movements/recordStockStore';
 
 export function AlertsPage() {
   const { hasRole } = useAuth();
   const isAdmin = hasRole('ADMIN');
+  const canRecordIn = hasRole('ADMIN', 'STAFF');
+  const { openRecordStock } = useRecordStock();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<AlertsTab>('live');
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<AlertStatusFilter>('open');
   const [acknowledgingId, setAcknowledgingId] = useState<number | null>(null);
 
@@ -30,7 +40,6 @@ export function AlertsPage() {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => listLowStockItems({ cursor: pageParam, limit: 25 }),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: activeTab === 'live',
   });
 
   const alertHistoryQuery = useInfiniteQuery({
@@ -38,7 +47,7 @@ export function AlertsPage() {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => listAlerts({ status: statusFilter, cursor: pageParam, limit: 25 }),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: activeTab === 'history',
+    enabled: historyOpen,
   });
 
   const acknowledgeMutation = useMutation({
@@ -49,7 +58,7 @@ export function AlertsPage() {
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: ['alerts'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      pushToast(`Acknowledged alert for ${updated.sku}.`, 'success');
+      pushToast(COPY.alerts.acknowledgedToast(updated.sku), 'success');
     },
     onSettled: () => {
       setAcknowledgingId(null);
@@ -60,143 +69,161 @@ export function AlertsPage() {
   const alerts = alertHistoryQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
-    <div className="space-y-4">
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-4">
-          <div role="tablist" aria-label="Low-stock alert views" className="flex gap-6">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'live'}
-              onClick={() => {
-                setActiveTab('live');
-              }}
-              className={`border-b-2 py-3 text-sm font-medium transition-colors ${
-                activeTab === 'live'
-                  ? 'border-indigo-600 text-indigo-700'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Live Low Stock
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'history'}
-              onClick={() => {
-                setActiveTab('history');
-              }}
-              className={`border-b-2 py-3 text-sm font-medium transition-colors ${
-                activeTab === 'history'
-                  ? 'border-indigo-600 text-indigo-700'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Alert History
-            </button>
-          </div>
+    <div className="space-y-6">
+      <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+        {COPY.alerts.twoListsNote}
+      </p>
+
+      <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="border-b border-slate-200 px-4 py-3.5">
+          <h2 className="text-sm font-semibold text-slate-900">{COPY.alerts.liveSectionTitle}</h2>
         </div>
 
-        {activeTab === 'live' ? (
-          <div>
-            {liveLowStockQuery.error ? (
-              <div className="p-4">
-                <ProblemBanner error={liveLowStockQuery.error} />
-              </div>
-            ) : liveLowStockQuery.isLoading ? (
-              <TableSkeleton rows={5} columns={6} />
-            ) : liveItems.length === 0 ? (
-              <div className="p-4">
-                <EmptyState
-                  icon={AlertTriangle}
-                  title="No low-stock items"
-                  description="All active items are currently above their reorder levels."
-                />
-              </div>
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-sm">
-                    <thead className="bg-slate-50 text-xs font-medium text-slate-500">
-                      <tr>
-                        <th scope="col" className="px-4 py-2.5 text-left">
-                          SKU
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-left">
-                          Name
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-left">
-                          Unit
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-right">
-                          Current Qty
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-right">
-                          Reorder Level
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-left">
-                          Status
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 bg-white">
-                      {liveItems.map((item) => (
-                        <tr key={item.id} className="hover:bg-slate-50/80">
-                          <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium">
-                            <Link
-                              to={`/items/${item.id}`}
-                              className="text-indigo-600 hover:text-indigo-800 hover:underline"
-                            >
-                              {item.sku}
-                            </Link>
-                          </td>
-                          <td className="px-4 py-3 font-medium text-slate-900">
-                            <Link to={`/items/${item.id}`} className="hover:text-indigo-600">
-                              {item.name}
-                            </Link>
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">
-                            {item.unit}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-amber-700 tabular-nums">
-                            {item.quantity}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right text-slate-600 tabular-nums">
-                            {item.reorderLevel}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3">
-                            <StatusBadge tone="amber">Low Stock</StatusBadge>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <KeysetLoadMore
-                  hasNextPage={liveLowStockQuery.hasNextPage}
-                  isFetchingNextPage={liveLowStockQuery.isFetchingNextPage}
-                  onLoadMore={() => {
-                    void liveLowStockQuery.fetchNextPage();
-                  }}
-                  itemCount={liveItems.length}
-                />
-              </>
-            )}
+        {liveLowStockQuery.error ? (
+          <div className="p-4">
+            <ProblemBanner error={liveLowStockQuery.error} />
+          </div>
+        ) : liveLowStockQuery.isLoading ? (
+          <TableSkeleton rows={5} columns={6} />
+        ) : liveItems.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              icon={AlertTriangle}
+              title={COPY.alerts.emptyLiveTitle}
+              description={COPY.alerts.emptyLiveDesc}
+            />
           </div>
         ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-sm">
+                <thead className="bg-slate-50 text-xs font-medium text-slate-500">
+                  <tr>
+                    <th scope="col" className="px-4 py-2.5 text-left">
+                      {COPY.table.item}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 text-right">
+                      {COPY.table.quantity}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 text-right">
+                      {COPY.table.reorderLevel}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 text-left">
+                      {COPY.table.status}
+                    </th>
+                    {canRecordIn ? (
+                      <th scope="col" className="px-4 py-2.5 text-right">
+                        {COPY.table.action}
+                      </th>
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white">
+                  {liveItems.map((item) => {
+                    const deficit = Math.max(0, item.reorderLevel - item.quantity);
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/80">
+                        <td className="px-4 py-3">
+                          <Link
+                            to={`/items/${item.id}`}
+                            className="block font-medium text-slate-900 hover:text-teal-700"
+                          >
+                            {item.name}
+                          </Link>
+                          <span className="font-mono text-xs text-slate-500">
+                            {item.sku} · {COPY.alerts.deficitText(deficit)}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-amber-700 tabular-nums">
+                          {item.quantity} {item.unit}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-slate-600 tabular-nums">
+                          {item.reorderLevel} {item.unit}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <StockStatus
+                            active={item.active}
+                            quantity={item.quantity}
+                            lowStock={item.lowStock}
+                          />
+                        </td>
+                        {canRecordIn ? (
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openRecordStock({ item, initialType: 'IN' });
+                              }}
+                              className="inline-flex min-h-9 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <ArrowDownLeft
+                                className="h-3.5 w-3.5"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                              <span>{COPY.alerts.recordInAction}</span>
+                            </button>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <KeysetLoadMore
+              hasNextPage={liveLowStockQuery.hasNextPage}
+              isFetchingNextPage={liveLowStockQuery.isFetchingNextPage}
+              onLoadMore={() => {
+                void liveLowStockQuery.fetchNextPage();
+              }}
+              itemCount={liveItems.length}
+            />
+          </>
+        )}
+      </section>
+
+      <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <button
+          type="button"
+          onClick={() => {
+            setHistoryOpen((prev) => !prev);
+          }}
+          aria-expanded={historyOpen}
+          className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50"
+        >
           <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              {COPY.alerts.historySectionTitle}
+            </h2>
+            <p className="text-xs text-slate-500">{COPY.alerts.acknowledgeHint}</p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-teal-800">
+            <span>
+              {historyOpen ? COPY.alerts.toggleHistoryClose : COPY.alerts.toggleHistoryOpen}
+            </span>
+            {historyOpen ? (
+              <ChevronUp className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </span>
+        </button>
+
+        {historyOpen ? (
+          <div className="border-t border-slate-200">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-3">
               <div
                 role="group"
-                aria-label="Filter alert history by status"
+                aria-label={COPY.alerts.filterGroupAria}
                 className="inline-flex rounded-md border border-slate-200 bg-white p-0.5"
               >
                 {(
                   [
-                    { key: 'open', label: 'Open' },
-                    { key: 'acknowledged', label: 'Acknowledged' },
-                    { key: 'all', label: 'All' },
+                    { key: 'open', label: COPY.alerts.filterOpen },
+                    { key: 'acknowledged', label: COPY.alerts.filterAcknowledged },
+                    { key: 'all', label: COPY.alerts.filterAll },
                   ] as const
                 ).map((option) => (
                   <button
@@ -206,9 +233,9 @@ export function AlertsPage() {
                       setStatusFilter(option.key);
                     }}
                     aria-pressed={statusFilter === option.key}
-                    className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
+                    className={`min-h-9 rounded px-3 py-1 text-xs font-medium transition-colors ${
                       statusFilter === option.key
-                        ? 'bg-indigo-50 text-indigo-700'
+                        ? 'bg-teal-50 text-teal-800'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -229,17 +256,17 @@ export function AlertsPage() {
                 <ProblemBanner error={alertHistoryQuery.error} />
               </div>
             ) : alertHistoryQuery.isLoading ? (
-              <div className="p-6 text-sm text-slate-500">Loading alert history...</div>
+              <TableSkeleton rows={4} columns={6} />
             ) : alerts.length === 0 ? (
               <div className="p-4">
                 <EmptyState
                   icon={Bell}
                   title={
                     statusFilter === 'open'
-                      ? 'No open low-stock alerts.'
-                      : 'No alerts match this filter.'
+                      ? COPY.alerts.emptyOpenTitle
+                      : COPY.alerts.emptyFilteredTitle
                   }
-                  description="Low-stock alerts are triggered when stock drops at or below an item's reorder level."
+                  description={COPY.alerts.emptyHistoryDesc}
                 />
               </div>
             ) : (
@@ -249,26 +276,23 @@ export function AlertsPage() {
                     <thead className="bg-slate-50 text-xs font-medium text-slate-500">
                       <tr>
                         <th scope="col" className="px-4 py-2.5 text-left">
-                          Triggered
+                          {COPY.table.triggeredAt}
                         </th>
                         <th scope="col" className="px-4 py-2.5 text-left">
-                          SKU
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-left">
-                          Item
+                          {COPY.table.item}
                         </th>
                         <th scope="col" className="px-4 py-2.5 text-right">
-                          Qty at Alert
+                          {COPY.table.qtyAtAlert}
                         </th>
                         <th scope="col" className="px-4 py-2.5 text-right">
-                          Reorder Level
+                          {COPY.table.reorderLevel}
                         </th>
                         <th scope="col" className="px-4 py-2.5 text-left">
-                          Status
+                          {COPY.table.status}
                         </th>
                         {isAdmin ? (
                           <th scope="col" className="px-4 py-2.5 text-right">
-                            Action
+                            {COPY.table.action}
                           </th>
                         ) : null}
                       </tr>
@@ -281,15 +305,15 @@ export function AlertsPage() {
                             <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600 tabular-nums">
                               {formatDateTime(alert.createdAt)}
                             </td>
-                            <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium">
+                            <td className="px-4 py-3">
                               <Link
                                 to={`/items/${alert.itemId}`}
-                                className="text-indigo-600 hover:text-indigo-800 hover:underline"
+                                className="block font-medium text-slate-900 hover:text-teal-700"
                               >
-                                {alert.sku}
+                                {alert.itemName}
                               </Link>
+                              <span className="font-mono text-xs text-slate-500">{alert.sku}</span>
                             </td>
-                            <td className="px-4 py-3 text-slate-900">{alert.itemName}</td>
                             <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-amber-700 tabular-nums">
                               {alert.quantity}
                             </td>
@@ -299,15 +323,17 @@ export function AlertsPage() {
                             <td className="whitespace-nowrap px-4 py-3">
                               {isAcknowledged ? (
                                 <div className="space-y-0.5">
-                                  <StatusBadge tone="slate">Acknowledged</StatusBadge>
+                                  <StatusBadge tone="slate">
+                                    {COPY.alerts.statusAcknowledged}
+                                  </StatusBadge>
                                   {alert.acknowledgedBy ? (
                                     <p className="text-[11px] text-slate-500">
-                                      by {alert.acknowledgedBy}
+                                      {COPY.alerts.acknowledgedBy(alert.acknowledgedBy)}
                                     </p>
                                   ) : null}
                                 </div>
                               ) : (
-                                <StatusBadge tone="amber">Open</StatusBadge>
+                                <StatusBadge tone="amber">{COPY.alerts.statusOpen}</StatusBadge>
                               )}
                             </td>
                             {isAdmin ? (
@@ -319,7 +345,7 @@ export function AlertsPage() {
                                     onClick={() => {
                                       acknowledgeMutation.mutate(alert.id);
                                     }}
-                                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
+                                    className="inline-flex min-h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
                                   >
                                     <Check
                                       className="h-3.5 w-3.5"
@@ -328,8 +354,8 @@ export function AlertsPage() {
                                     />
                                     <span>
                                       {acknowledgingId === alert.id
-                                        ? 'Acknowledging...'
-                                        : 'Acknowledge'}
+                                        ? COPY.alerts.acknowledging
+                                        : COPY.alerts.acknowledgeAction}
                                     </span>
                                   </button>
                                 ) : (
@@ -355,8 +381,8 @@ export function AlertsPage() {
               </>
             )}
           </div>
-        )}
-      </div>
+        ) : null}
+      </section>
     </div>
   );
 }

@@ -1,14 +1,16 @@
 import { CheckCircle2, Info, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { COPY } from '../copy/id';
 import {
   ToastContext,
+  type ToastAction,
   type ToastContextValue,
   type ToastMessage,
   type ToastTone,
 } from './toastStore';
 
 const TONE_STYLES: Record<ToastTone, string> = {
-  info: 'border-indigo-200 bg-white text-slate-900',
+  info: 'border-teal-200 bg-white text-slate-900',
   success: 'border-emerald-200 bg-white text-slate-900',
   warning: 'border-amber-200 bg-white text-slate-900',
 };
@@ -33,7 +35,7 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
     );
   }
   return (
-    <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" strokeWidth={1.75} aria-hidden="true" />
+    <Info className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" strokeWidth={1.75} aria-hidden="true" />
   );
 }
 
@@ -45,16 +47,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pushToast = useCallback(
-    (message: string, tone: ToastTone = 'info') => {
+    (message: string, tone: ToastTone = 'info', actions?: ToastAction[]) => {
       const id =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-      setToasts((current) => [...current, { id, tone, message }]);
+      setToasts((current) => [...current, { id, tone, message, actions }]);
       window.setTimeout(() => {
         dismiss(id);
-      }, 5000);
+      }, actions && actions.length > 0 ? 8000 : 5000);
     },
     [dismiss],
   );
@@ -67,26 +69,47 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="false"
-        className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2"
+        className="pointer-events-none fixed right-4 bottom-20 z-50 flex w-full max-w-sm flex-col gap-2 lg:bottom-4"
       >
         {toasts.map((toast) => (
           <div
             key={toast.id}
             role="status"
-            className={`pointer-events-auto flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm shadow-sm ${TONE_STYLES[toast.tone]}`}
+            className={`pointer-events-auto rounded-lg border px-3.5 py-3 text-sm shadow-sm ${TONE_STYLES[toast.tone]}`}
           >
-            <ToastIcon tone={toast.tone} />
-            <p className="min-w-0 flex-1 text-sm text-slate-800">{toast.message}</p>
-            <button
-              type="button"
-              onClick={() => {
-                dismiss(toast.id);
-              }}
-              aria-label="Dismiss notification"
-              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            >
-              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-            </button>
+            <div className="flex items-start gap-2.5">
+              <ToastIcon tone={toast.tone} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-slate-800">{toast.message}</p>
+                {toast.actions && toast.actions.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {toast.actions.map((action) => (
+                      <button
+                        key={action.label}
+                        type="button"
+                        onClick={() => {
+                          dismiss(toast.id);
+                          action.onClick();
+                        }}
+                        className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-teal-800 hover:bg-teal-50"
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  dismiss(toast.id);
+                }}
+                aria-label={COPY.common.dismissNotice}
+                className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
           </div>
         ))}
       </div>

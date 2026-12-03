@@ -26,11 +26,56 @@ export interface PageResponse<T> {
   nextCursor: string | null;
 }
 
-export interface CreateItemRequest {
-  sku: string;
+export type CreateItemRequest =
+  | {
+      sku: string;
+      name: string;
+      unit?: string;
+      reorderLevel?: number;
+    }
+  | {
+      prefixId: number;
+      name: string;
+      unit?: string;
+      reorderLevel?: number;
+    };
+
+export interface SkuPrefixResponse {
+  id: number;
+  code: string;
   name: string;
-  unit?: string;
-  reorderLevel?: number;
+  nextNumber: number;
+  nextPreview: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSkuPrefixRequest {
+  code: string;
+  name: string;
+}
+
+export interface UpdateSkuPrefixRequest {
+  name: string;
+}
+
+export interface UnitResponse {
+  id: number;
+  code: string;
+  name: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateUnitRequest {
+  code: string;
+  name: string;
+}
+
+export interface UpdateUnitRequest {
+  name: string;
 }
 
 export interface UpdateItemRequest {

@@ -2,6 +2,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
   Barcode,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileText,
   Printer,
@@ -10,6 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { listItems } from '../../api/endpoints/items';
 import { fetchLabelsPdf } from '../../api/endpoints/labels';
 import type { LabelType } from '../../api/types';
@@ -17,21 +20,29 @@ import { useAuth } from '../../auth/authContextStore';
 import { EmptyState } from '../../components/EmptyState';
 import { ProblemBanner } from '../../components/ProblemBanner';
 import { useToast } from '../../components/toastStore';
+import { COPY } from '../../copy/id';
 import { SheetPositionGrid } from './SheetPositionGrid';
 
 const MAX_LABELS = 500;
 const MAX_COPIES = 100;
+const STICKERS_PER_PAGE = 24;
 
 export function LabelsPage() {
-  const { user, hasRole } = useAuth();
+  const { hasRole } = useAuth();
   const canPrint = hasRole('ADMIN', 'STAFF');
   const { pushToast } = useToast();
 
+  const [searchParams] = useSearchParams();
+  const initialItemIdParam = Number(searchParams.get('itemId'));
+  const initialSelected =
+    Number.isInteger(initialItemIdParam) && initialItemIdParam > 0 ? [initialItemIdParam] : [];
+
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>(initialSelected);
   const [labelType, setLabelType] = useState<LabelType>('CODE128');
   const [copies, setCopies] = useState(1);
+  const [partialSheetOpen, setPartialSheetOpen] = useState(false);
   const [startPosition, setStartPosition] = useState(0);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
 
@@ -79,7 +90,7 @@ export function LabelsPage() {
         }
         return nextUrl;
       });
-      pushToast(`Generated PDF with ${selectedIds.length * copies} label(s).`, 'success');
+      pushToast(COPY.labels.generatedToast(selectedIds.length * copies), 'success');
     },
   });
 
@@ -91,11 +102,8 @@ export function LabelsPage() {
             <ShieldAlert className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Label printing restricted</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Your current role ({user?.role ?? 'VIEWER'}) has read-only access. Generating barcode
-              and QR label PDFs requires a STAFF or ADMIN account.
-            </p>
+            <h2 className="text-sm font-semibold text-slate-900">{COPY.labels.restrictedTitle}</h2>
+            <p className="mt-1 text-sm text-slate-600">{COPY.roleHints.viewerReadOnlyLabels}</p>
           </div>
         </div>
       </div>
@@ -106,6 +114,8 @@ export function LabelsPage() {
   const selectedSet = new Set(selectedIds);
   const safeCopies = Number.isFinite(copies) && copies >= 1 ? Math.min(copies, MAX_COPIES) : 0;
   const totalLabels = selectedIds.length * safeCopies;
+  const totalPages =
+    totalLabels > 0 ? Math.ceil((startPosition + totalLabels) / STICKERS_PER_PAGE) : 0;
   const exceedsLimit = totalLabels > MAX_LABELS;
   const canGenerate =
     selectedIds.length > 0 &&
@@ -139,9 +149,9 @@ export function LabelsPage() {
         <section className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white lg:col-span-5">
           <div className="space-y-3 border-b border-slate-200 p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">1. Select Items</h2>
-              <span className="text-xs font-medium text-indigo-700 tabular-nums">
-                {selectedIds.length} selected
+              <h2 className="text-sm font-semibold text-slate-900">{COPY.labels.step1Title}</h2>
+              <span className="text-xs font-medium text-teal-800 tabular-nums">
+                {COPY.labels.selectedCount(selectedIds.length)}
               </span>
             </div>
 
@@ -157,9 +167,9 @@ export function LabelsPage() {
                 onChange={(event) => {
                   setSearchInput(event.target.value);
                 }}
-                placeholder="Filter active items by SKU or name..."
-                aria-label="Filter items for labels"
-                className="block w-full rounded-md border border-slate-300 bg-white py-1.5 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/20 focus:outline-none"
+                placeholder={COPY.labels.searchPlaceholder}
+                aria-label={COPY.labels.searchAria}
+                className="block min-h-11 w-full rounded-md border border-slate-300 bg-white py-1.5 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20 focus:outline-none"
               />
             </div>
 
@@ -168,9 +178,9 @@ export function LabelsPage() {
                 type="button"
                 onClick={selectAllVisible}
                 disabled={visibleItems.length === 0}
-                className="font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                className="font-medium text-teal-700 hover:text-teal-900 disabled:opacity-50"
               >
-                Select visible ({visibleItems.length})
+                {COPY.labels.selectVisible(visibleItems.length)}
               </button>
               <span className="text-slate-300">|</span>
               <button
@@ -179,7 +189,7 @@ export function LabelsPage() {
                 disabled={selectedIds.length === 0}
                 className="font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50"
               >
-                Clear selection
+                {COPY.labels.clearSelection}
               </button>
             </div>
           </div>
@@ -190,13 +200,13 @@ export function LabelsPage() {
                 <ProblemBanner error={itemsQuery.error} />
               </div>
             ) : itemsQuery.isLoading ? (
-              <div className="p-4 text-sm text-slate-500">Loading active items...</div>
+              <div className="p-4 text-sm text-slate-500">{COPY.common.loading}</div>
             ) : visibleItems.length === 0 ? (
               <div className="p-4">
                 <EmptyState
                   icon={Barcode}
-                  title="No active items found"
-                  description="Adjust your search filter to select items for label printing."
+                  title={COPY.labels.emptyItemsTitle}
+                  description={COPY.labels.emptyItemsDesc}
                 />
               </div>
             ) : (
@@ -206,8 +216,8 @@ export function LabelsPage() {
                   return (
                     <li key={item.id}>
                       <label
-                        className={`flex cursor-pointer items-center gap-3 px-4 py-2.5 text-sm transition-colors ${
-                          checked ? 'bg-indigo-50/50' : 'hover:bg-slate-50'
+                        className={`flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2.5 text-sm transition-colors ${
+                          checked ? 'bg-teal-50/50' : 'hover:bg-slate-50'
                         }`}
                       >
                         <input
@@ -216,7 +226,7 @@ export function LabelsPage() {
                           onChange={() => {
                             toggleItem(item.id);
                           }}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                          className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-700"
                         />
                         <div className="min-w-0 flex-1">
                           <p className="font-mono text-xs font-medium text-slate-900">{item.sku}</p>
@@ -235,26 +245,33 @@ export function LabelsPage() {
         </section>
 
         <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-7">
-          <h2 className="text-sm font-semibold text-slate-900">2. Configure Sheet & Symbology</h2>
+          <h2 className="text-sm font-semibold text-slate-900">{COPY.labels.step2Title}</h2>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-4">
             <div>
-              <span className="block text-xs font-medium text-slate-700">Barcode Type</span>
-              <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <span className="block text-xs font-medium text-slate-700">
+                {COPY.labels.barcodeTypeLabel}
+              </span>
+              <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => {
                     setLabelType('CODE128');
                   }}
                   aria-pressed={labelType === 'CODE128'}
-                  className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                  className={`flex min-h-14 items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors ${
                     labelType === 'CODE128'
-                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      ? 'border-teal-700 bg-teal-50 text-teal-900'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <Barcode className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Code 128</span>
+                  <Barcode className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <div>
+                    <span className="block text-xs font-semibold">{COPY.labels.code128}</span>
+                    <span className="mt-0.5 block text-[11px] text-slate-500">
+                      {COPY.labels.code128Hint}
+                    </span>
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -262,25 +279,31 @@ export function LabelsPage() {
                     setLabelType('QR');
                   }}
                   aria-pressed={labelType === 'QR'}
-                  className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                  className={`flex min-h-14 items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors ${
                     labelType === 'QR'
-                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      ? 'border-teal-700 bg-teal-50 text-teal-900'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <QrCode className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>QR Code</span>
+                  <QrCode className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <div>
+                    <span className="block text-xs font-semibold">{COPY.labels.qrCode}</span>
+                    <span className="mt-0.5 block text-[11px] text-slate-500">
+                      {COPY.labels.qrHint}
+                    </span>
+                  </div>
                 </button>
               </div>
             </div>
 
-            <div>
+            <div className="max-w-xs">
               <label htmlFor="labels-copies" className="block text-xs font-medium text-slate-700">
-                Copies per Item (1–{MAX_COPIES})
+                {COPY.labels.copiesLabel(MAX_COPIES)}
               </label>
               <input
                 id="labels-copies"
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={MAX_COPIES}
                 step={1}
@@ -289,67 +312,97 @@ export function LabelsPage() {
                   const parsed = Number(event.target.value);
                   setCopies(Number.isNaN(parsed) ? 0 : Math.trunc(parsed));
                 }}
-                className="mt-1.5 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/20 focus:outline-none"
+                className="mt-1.5 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20 focus:outline-none"
               />
             </div>
           </div>
 
-          <SheetPositionGrid
-            startPosition={startPosition}
-            totalLabels={totalLabels}
-            onSelectPosition={setStartPosition}
-          />
-
-          <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="text-slate-600">Total labels to generate</span>
-              <span
-                className={`font-semibold tabular-nums ${
-                  exceedsLimit ? 'text-rose-700' : 'text-slate-900'
-                }`}
-              >
-                {totalLabels} / {MAX_LABELS}
+          <div className="rounded-lg border border-slate-200">
+            <button
+              type="button"
+              onClick={() => {
+                setPartialSheetOpen((prev) => !prev);
+              }}
+              aria-expanded={partialSheetOpen}
+              className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <span>
+                {COPY.labels.partialSheetToggle}
+                {startPosition > 0 ? ` (${COPY.labels.gridCurrentPosition(startPosition)})` : ''}
               </span>
-            </div>
-            {exceedsLimit ? (
-              <div
-                role="alert"
-                className="mt-2 flex items-start gap-2 text-xs font-medium text-rose-700"
-              >
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                <span>
-                  Maximum {MAX_LABELS} labels per PDF request (requested {totalLabels}). Reduce
-                  selected items or copies per item.
-                </span>
+              {partialSheetOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
+              )}
+            </button>
+
+            {partialSheetOpen ? (
+              <div className="border-t border-slate-200 p-4">
+                <SheetPositionGrid
+                  startPosition={startPosition}
+                  totalLabels={totalLabels}
+                  onSelectPosition={setStartPosition}
+                />
               </div>
             ) : null}
           </div>
 
-          <ProblemBanner error={generateMutation.error} />
+          <div className="space-y-2 border-t border-slate-200 pt-4">
+            <h3 className="text-sm font-semibold text-slate-900">{COPY.labels.step3Title}</h3>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4">
-            {pdfUrl ? (
-              <a
-                href={pdfUrl}
-                download={`takaar-labels-${labelType.toLowerCase()}.pdf`}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+            <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="text-slate-600">{COPY.labels.totalLabelsLabel}</span>
+                <span
+                  className={`font-semibold tabular-nums ${
+                    exceedsLimit ? 'text-rose-700' : 'text-slate-900'
+                  }`}
+                >
+                  {COPY.labels.summaryText(totalLabels, totalPages)}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{COPY.labels.printScaleTip}</p>
+
+              {exceedsLimit ? (
+                <div
+                  role="alert"
+                  className="mt-2 flex items-start gap-2 text-xs font-medium text-rose-700"
+                >
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>{COPY.labels.limitExceeded(MAX_LABELS, totalLabels)}</span>
+                </div>
+              ) : null}
+            </div>
+
+            <ProblemBanner error={generateMutation.error} />
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              {pdfUrl ? (
+                <a
+                  href={pdfUrl}
+                  download={`takar-label-${labelType.toLowerCase()}.pdf`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                >
+                  <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  <span>{COPY.labels.downloadPdf}</span>
+                </a>
+              ) : null}
+
+              <button
+                type="button"
+                disabled={!canGenerate}
+                onClick={() => {
+                  generateMutation.mutate();
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>Download PDF</span>
-              </a>
-            ) : null}
-
-            <button
-              type="button"
-              disabled={!canGenerate}
-              onClick={() => {
-                generateMutation.mutate();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Printer className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>{generateMutation.isPending ? 'Generating PDF...' : 'Generate PDF'}</span>
-            </button>
+                <Printer className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>
+                  {generateMutation.isPending ? COPY.labels.generatingPdf : COPY.labels.generatePdf}
+                </span>
+              </button>
+            </div>
           </div>
         </section>
       </div>
@@ -359,19 +412,19 @@ export function LabelsPage() {
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-slate-500" strokeWidth={1.75} aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-slate-900">PDF Preview</h2>
+              <h2 className="text-sm font-semibold text-slate-900">{COPY.labels.previewTitle}</h2>
             </div>
             <a
               href={pdfUrl}
-              download={`takaar-labels-${labelType.toLowerCase()}.pdf`}
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
+              download={`takar-label-${labelType.toLowerCase()}.pdf`}
+              className="text-xs font-medium text-teal-700 hover:text-teal-900"
             >
-              Download PDF
+              {COPY.labels.downloadPdf}
             </a>
           </div>
           <iframe
             src={pdfUrl}
-            title="Generated label sheet PDF preview"
+            title={COPY.labels.previewIframeTitle}
             className="h-[600px] w-full border-0 bg-slate-100"
           />
         </section>

@@ -1,4 +1,4 @@
-import { apiRequest } from '../client';
+import { apiRequest, apiRequestBlob, type ApiResponse } from '../client';
 import type {
   CreateItemRequest,
   ItemAuditResponse,
@@ -29,6 +29,29 @@ export async function listItems(params: ListItemsParams = {}): Promise<PageRespo
     },
   });
   return response.data;
+}
+
+export interface ExportItemsCsvParams {
+  q?: string;
+  lowStock?: boolean;
+  active?: boolean;
+}
+
+export async function exportItemsCsv(
+  params: ExportItemsCsvParams = {},
+): Promise<ApiResponse<Blob>> {
+  return apiRequestBlob(
+    '/api/v1/items/export.csv',
+    {
+      method: 'GET',
+      query: {
+        q: params.q,
+        lowStock: params.lowStock,
+        active: params.active,
+      },
+    },
+    'text/csv, application/problem+json',
+  );
 }
 
 export async function getItem(id: number): Promise<ItemResponse> {

@@ -1,5 +1,13 @@
 @import 'tailwindcss';
 
+:root {
+  --takar-canvas: #f8f7f4;
+  --takar-surface: #ffffff;
+  --takar-border: #e7e5e0;
+  --takar-text: #1c1917;
+  --takar-accent: #0f766e;
+}
+
 @layer base {
   html {
     font-family:
@@ -11,6 +19,13 @@
       'Segoe UI',
       Roboto,
       sans-serif;
+    background-color: var(--takar-canvas);
+    color: var(--takar-text);
+  }
+
+  body {
+    background-color: var(--takar-canvas);
+    color: var(--takar-text);
   }
 
   code,
@@ -24,5 +39,16 @@
       Monaco,
       Consolas,
       monospace;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

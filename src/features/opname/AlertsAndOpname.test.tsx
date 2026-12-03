@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import type {
   OpnameSessionDetailResponse,
   RecordOpnameCountRequest,
 } from '../../api/types';
+import { COPY } from '../../copy/id';
 import { API_BASE, SAMPLE_ALERTS } from '../../test/msw/handlers';
 import { server } from '../../test/msw/server';
 import { renderApp, seedAuthSession } from '../../test/renderApp';
@@ -20,7 +21,7 @@ function getSampleAlert(): AlertResponse {
   return alert;
 }
 
-describe('Alerts and Stock Opname Workspace', () => {
+describe('Alerts and U3 Hitung Stok Fisik Wizard', () => {
   it('displays Live Low Stock, switches to Alert History, and lets ADMIN acknowledge alerts', async () => {
     const user = userEvent.setup();
     seedAuthSession('ADMIN');
@@ -60,21 +61,28 @@ describe('Alerts and Stock Opname Workspace', () => {
 
     renderApp(['/alerts']);
 
-    expect(await screen.findByText('TAPE-48MM')).toBeInTheDocument();
+    expect(await screen.findByText(COPY.alerts.liveSectionTitle)).toBeInTheDocument();
+    expect(await screen.findByText(/TAPE-48MM/)).toBeInTheDocument();
+    expect(screen.getByText(/kurang 7 dari batas/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Alert History' }));
-    const ackButton = await screen.findByRole('button', { name: 'Acknowledge' });
+    await user.click(screen.getByRole('button', { name: new RegExp(COPY.alerts.toggleHistoryOpen) }));
+    const ackButton = await screen.findByRole('button', { name: COPY.alerts.acknowledgeAction });
     await user.click(ackButton);
 
-    expect(await screen.findByText('Acknowledged alert for TAPE-48MM.')).toBeInTheDocument();
-    expect(await screen.findByText('No open low-stock alerts.')).toBeInTheDocument();
+    expect(await screen.findByText(COPY.alerts.acknowledgedToast('TAPE-48MM'))).toBeInTheDocument();
+    expect(await screen.findByText(COPY.alerts.emptyOpenTitle)).toBeInTheDocument();
+    // Live low-stock list still shows TAPE-48MM because stock is still below reorder level
+    expect(screen.getByText(/TAPE-48MM · kurang 7 dari batas/i)).toBeInTheDocument();
   });
 
-  it('shows 409 OPNAME_ALREADY_OPEN when starting a session while one is open', async () => {
+  it('shows 409 OPNAME_ALREADY_OPEN when starting a session while one is open on server', async () => {
     const user = userEvent.setup();
     seedAuthSession('STAFF', 'staff1');
 
     server.use(
+      http.get(`${API_BASE}/api/v1/opname/sessions`, () => {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }),
       http.post(`${API_BASE}/api/v1/opname/sessions`, () => {
         return HttpResponse.json(
           {
@@ -91,15 +99,16 @@ describe('Alerts and Stock Opname Workspace', () => {
 
     renderApp(['/opname']);
 
-    await user.click(await screen.findByRole('button', { name: /Start Opname Session/i }));
-    await user.type(screen.getByLabelText('Session Name'), 'Second Count');
-    await user.click(screen.getByRole('button', { name: 'Start session' }));
+    await user.click(await screen.findByRole('button', { name: COPY.opname.startSession }));
+    const nameInput = screen.getByLabelText<HTMLInputElement>(COPY.opname.sessionNameLabel);
+    expect(nameInput.value).toMatch(/^Hitung stok /);
+    await user.click(screen.getByRole('button', { name: COPY.opname.createSubmit }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('OPNAME_ALREADY_OPEN');
+    expect(alert).toHaveAttribute('data-error-code', 'OPNAME_ALREADY_OPEN');
   });
 
-  it('runs full opname count -> preview -> conflict -> recount -> complete flow', async () => {
+  it('runs 4-step inline-row opname flow: count -> review conflict -> recount -> confirm complete', async () => {
     const user = userEvent.setup();
     seedAuthSession('ADMIN');
 
@@ -110,12 +119,12 @@ describe('Alerts and Stock Opname Workspace', () => {
       http.get(`${API_BASE}/api/v1/opname/sessions/10`, () => {
         const detail: OpnameSessionDetailResponse = {
           id: 10,
-          name: 'November Cycle Count',
+          name: 'Hitung stok 2 Des 2026',
           status: sessionStatus,
           createdBy: 'staff1',
-          createdAt: '2026-11-28T07:00:00Z',
+          createdAt: '2026-12-02T07:00:00Z',
           completedBy: sessionStatus === 'COMPLETED' ? 'admin' : null,
-          completedAt: sessionStatus === 'COMPLETED' ? '2026-11-28T12:00:00Z' : null,
+          completedAt: sessionStatus === 'COMPLETED' ? '2026-12-02T12:00:00Z' : null,
           lines,
         };
         return HttpResponse.json(detail);
@@ -132,7 +141,7 @@ describe('Alerts and Stock Opname Workspace', () => {
             countedQty: body.countedQty,
             variance,
             countedBy: 'admin',
-            countedAt: '2026-11-28T10:30:00Z',
+            countedAt: '2026-12-02T10:30:00Z',
           },
         ];
         return HttpResponse.json({
@@ -164,12 +173,12 @@ describe('Alerts and Stock Opname Workspace', () => {
         return HttpResponse.json({
           session: {
             id: 10,
-            name: 'November Cycle Count',
+            name: 'Hitung stok 2 Des 2026',
             status: 'COMPLETED',
             createdBy: 'staff1',
-            createdAt: '2026-11-28T07:00:00Z',
+            createdAt: '2026-12-02T07:00:00Z',
             completedBy: 'admin',
-            completedAt: '2026-11-28T12:00:00Z',
+            completedAt: '2026-12-02T12:00:00Z',
           },
           adjustments: [
             {
@@ -178,7 +187,7 @@ describe('Alerts and Stock Opname Workspace', () => {
               type: 'ADJUSTMENT',
               delta: -1,
               balanceAfter: 7,
-              createdAt: '2026-11-28T12:00:00Z',
+              createdAt: '2026-12-02T12:00:00Z',
             },
           ],
         });
@@ -187,62 +196,98 @@ describe('Alerts and Stock Opname Workspace', () => {
 
     renderApp(['/opname/10']);
 
-    await screen.findByText('November Cycle Count');
-    await waitFor(() => {
-      expect(screen.getByRole('option', { name: /TAPE-48MM/i })).toBeInTheDocument();
-    });
+    await screen.findByText('Hitung stok 2 Des 2026');
+    const tapeInput = await screen.findByLabelText(
+      COPY.opname.rowInputAria('Packing Tape 48mm Clear'),
+    );
+    expect(screen.getByText(COPY.opname.progressCounter(0, 2))).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Item'), '2');
-    const qtyInput = screen.getByLabelText('Counted Qty');
-    await user.clear(qtyInput);
-    await user.type(qtyInput, '2');
-    await user.click(screen.getByRole('button', { name: 'Save Count' }));
+    // Enter inline count and save with Enter
+    await user.type(tapeInput, '2{Enter}');
 
-    expect(await screen.findByText('-6')).toBeInTheDocument();
+    expect(await screen.findByText(COPY.opname.progressCounter(1, 2))).toBeInTheDocument();
+    expect(screen.getByText('-6')).toBeInTheDocument();
 
-    // Preview detects conflict and disables Complete Session
-    await user.click(screen.getByRole('button', { name: 'Preview Completion' }));
+    // Step 3: Periksa detects conflict and disables Complete
+    await user.click(screen.getByRole('button', { name: COPY.opname.nextToReview }));
     expect(
-      await screen.findByText(/Completion blocked: 1 stock conflict\(s\) detected/i),
+      await screen.findByText(
+        COPY.opname.reviewConflictSentence('Packing Tape 48mm Clear', 4, 6),
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Complete Session' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: COPY.opname.completeButton })).toBeDisabled();
 
-    // Close preview -> row is highlighted as conflicting -> enter recount
-    await user.click(screen.getByRole('button', { name: 'Close to recount' }));
-    expect(await screen.findByText(/Conflict: available 4, variance -6/i)).toBeInTheDocument();
+    // Return to Hitung, recount inline
+    const backButtons = screen.getAllByRole('button', { name: COPY.opname.backToCount });
+    const firstBack = backButtons.at(0);
+    if (!firstBack) throw new Error('Back button missing');
+    await user.click(firstBack);
 
-    await user.click(screen.getByRole('button', { name: 'Recount' }));
-    await user.clear(qtyInput);
-    await user.type(qtyInput, '7');
-    await user.click(screen.getByRole('button', { name: 'Save Count' }));
-
+    const recountInput = await screen.findByLabelText(
+      COPY.opname.rowInputAria('Packing Tape 48mm Clear'),
+    );
+    await user.clear(recountInput);
+    await user.type(recountInput, '7{Enter}');
     expect(await screen.findByText('-1')).toBeInTheDocument();
 
-    // Preview is now clean -> Complete Session succeeds
-    await user.click(screen.getByRole('button', { name: 'Preview Completion' }));
-    expect(await screen.findByText('Ready to complete')).toBeInTheDocument();
-    const completeBtn = screen.getByRole('button', { name: 'Complete Session' });
-    expect(completeBtn).toBeEnabled();
-    await user.click(completeBtn);
+    // Step 3: Periksa is clean -> Step 4: Confirm & Complete
+    await user.click(screen.getByRole('button', { name: COPY.opname.nextToReview }));
+    expect(
+      await screen.findByText(
+        COPY.opname.reviewLineDecrease('Packing Tape 48mm Clear', 'TAPE-48MM', 8, 7, 1),
+      ),
+    ).toBeInTheDocument();
 
-    expect(await screen.findByText('COMPLETED')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: COPY.opname.completeButton }));
+    const confirmCompleteButtons = screen.getAllByRole('button', {
+      name: COPY.opname.completeButton,
+    });
+    const confirmComplete = confirmCompleteButtons.at(-1);
+    if (!confirmComplete) throw new Error('Confirm complete button missing');
+    await user.click(confirmComplete);
+
+    expect(await screen.findByText(COPY.opname.doneTitle)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: COPY.opname.viewHistoryLink })).toBeInTheDocument();
   });
 
-  it('allows STAFF to count and preview but hides Complete Session and Cancel Session', async () => {
+  it('enables D28 blind count by default for STAFF and hides Complete button in Periksa', async () => {
     const user = userEvent.setup();
     seedAuthSession('STAFF', 'staff1');
+
+    let lines: OpnameCountLine[] = [];
 
     server.use(
       http.get(`${API_BASE}/api/v1/opname/sessions/10`, () => {
         return HttpResponse.json({
           id: 10,
-          name: 'November Cycle Count',
+          name: 'Hitung stok Staf',
           status: 'OPEN',
           createdBy: 'staff1',
-          createdAt: '2026-11-28T07:00:00Z',
+          createdAt: '2026-12-02T07:00:00Z',
           completedBy: null,
           completedAt: null,
-          lines: [],
+          lines,
+        });
+      }),
+      http.put(`${API_BASE}/api/v1/opname/sessions/10/counts/2`, async ({ request }) => {
+        const body = (await request.json()) as RecordOpnameCountRequest;
+        lines = [
+          {
+            itemId: 2,
+            sku: 'TAPE-48MM',
+            itemName: 'Packing Tape 48mm Clear',
+            systemQty: 8,
+            countedQty: body.countedQty,
+            variance: body.countedQty - 8,
+            countedBy: 'staff1',
+            countedAt: '2026-12-02T10:30:00Z',
+          },
+        ];
+        return HttpResponse.json({
+          itemId: 2,
+          systemQty: 8,
+          countedQty: body.countedQty,
+          variance: body.countedQty - 8,
         });
       }),
       http.get(`${API_BASE}/api/v1/opname/sessions/10/preview`, () => {
@@ -257,13 +302,25 @@ describe('Alerts and Stock Opname Workspace', () => {
 
     renderApp(['/opname/10']);
 
-    expect(await screen.findByText('November Cycle Count')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Count' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Preview Completion' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel Session' })).not.toBeInTheDocument();
+    const blindCheckbox = await screen.findByLabelText(COPY.opname.blindCountToggle);
+    expect(blindCheckbox).toBeChecked();
 
-    await user.click(screen.getByRole('button', { name: 'Preview Completion' }));
-    expect(await screen.findByText('Ready to complete')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Complete Session' })).not.toBeInTheDocument();
+    // System qty is hidden before counting
+    const hiddenCells = await screen.findAllByText(COPY.opname.blindCountHidden);
+    expect(hiddenCells.length).toBe(2);
+
+    // After counting 1 item, its system qty is revealed while the other stays hidden
+    const tapeInput = screen.getByLabelText(COPY.opname.rowInputAria('Packing Tape 48mm Clear'));
+    await user.type(tapeInput, '8{Enter}');
+
+    expect(await screen.findByText('8')).toBeInTheDocument();
+    expect(screen.getAllByText(COPY.opname.blindCountHidden).length).toBe(1);
+
+    // STAFF goes to Periksa: sees message to ask Admin, no Complete button
+    await user.click(screen.getByRole('button', { name: COPY.opname.nextToReview }));
+    expect(await screen.findByText(COPY.opname.staffCannotComplete)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: COPY.opname.completeButton }),
+    ).not.toBeInTheDocument();
   });
 });

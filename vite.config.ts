@@ -15,6 +15,7 @@ export default defineConfig({
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'data-vendor': ['@tanstack/react-query', 'react-hook-form', 'zod', '@hookform/resolvers'],
           'icons-vendor': ['lucide-react'],
+          'motion-vendor': ['motion'],
         },
       },
     },

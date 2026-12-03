@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ClipboardCheck, Plus } from 'lucide-react';
+import { ArrowRight, ClipboardCheck, Info, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
@@ -15,10 +15,11 @@ import { ModalDialog } from '../../components/ModalDialog';
 import { ProblemBanner } from '../../components/ProblemBanner';
 import { StatusBadge, type BadgeTone } from '../../components/StatusBadge';
 import { useToast } from '../../components/toastStore';
+import { COPY } from '../../copy/id';
 import { formatDateTime } from '../../utils/format';
 
 const SESSION_TONE: Record<OpnameSessionStatus, BadgeTone> = {
-  OPEN: 'indigo',
+  OPEN: 'teal',
   COMPLETED: 'emerald',
   CANCELLED: 'slate',
 };
@@ -27,11 +28,21 @@ const createSessionSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, 'Session name is required.')
-    .max(120, 'Session name must be at most 120 characters.'),
+    .min(1, COPY.opname.sessionNameRequired)
+    .max(120, COPY.opname.sessionNameMax),
 });
 
 type CreateSessionValues = z.infer<typeof createSessionSchema>;
+
+function getDefaultSessionName(): string {
+  const dateLabel = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  }).format(new Date());
+  return COPY.opname.defaultSessionName(dateLabel);
+}
 
 export function OpnameListPage() {
   const { hasRole } = useAuth();
@@ -41,6 +52,7 @@ export function OpnameListPage() {
   const { pushToast } = useToast();
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [introDismissed, setIntroDismissed] = useState(false);
 
   const sessionsQuery = useInfiniteQuery({
     queryKey: ['opname', 'sessions'],
@@ -56,7 +68,7 @@ export function OpnameListPage() {
     formState: { errors },
   } = useForm<CreateSessionValues>({
     resolver: zodResolver(createSessionSchema),
-    defaultValues: { name: '' },
+    defaultValues: { name: getDefaultSessionName() },
   });
 
   const createMutation = useMutation({
@@ -64,10 +76,9 @@ export function OpnameListPage() {
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: ['opname'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      pushToast(`Started opname session "${created.name}".`, 'success');
+      pushToast(COPY.opname.startedToast(created.name), 'success');
       setCreateOpen(false);
-      reset({ name: '' });
-      void navigate(`/opname/${created.id}`);
+      void navigate(`/app/opname/${created.id}`);
     },
   });
 
@@ -76,49 +87,86 @@ export function OpnameListPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <p className="text-sm text-slate-600">
-            Physical inventory count sessions with dry-run preview and atomic adjustment completion.
-          </p>
-        </div>
-
-        {canStart ? (
-          <button
-            type="button"
-            onClick={() => {
-              createMutation.reset();
-              reset({ name: '' });
-              setCreateOpen(true);
-            }}
-            className="inline-flex items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-          >
-            <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>Start Opname Session</span>
-          </button>
-        ) : null}
-      </div>
-
-      {openSession ? (
-        <div className="flex flex-col justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 sm:flex-row sm:items-center">
+      {!introDismissed ? (
+        <div className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white p-4">
           <div className="flex items-start gap-2.5">
-            <ClipboardCheck
-              className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600"
+            <Info
+              className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
               strokeWidth={1.75}
               aria-hidden="true"
             />
             <div className="text-sm">
-              <p className="font-medium text-indigo-950">Open session: {openSession.name}</p>
-              <p className="text-xs text-indigo-800">
-                Started by {openSession.createdBy} on {formatDateTime(openSession.createdAt)}
+              <p className="font-semibold text-slate-900">{COPY.opname.introCardTitle}</p>
+              <p className="mt-0.5 text-slate-600">{COPY.opname.introCardBody}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIntroDismissed(true);
+            }}
+            aria-label={COPY.opname.dismissIntro}
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <p className="text-sm text-slate-600">{COPY.opname.listIntro}</p>
+
+        {canStart ? (
+          openSession ? (
+            <Link
+              to={`/opname/${openSession.id}`}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-teal-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              <span>{COPY.opname.openWorkspace}</span>
+              <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                createMutation.reset();
+                reset({ name: getDefaultSessionName() });
+                setCreateOpen(true);
+              }}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-teal-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>{COPY.opname.startSession}</span>
+            </button>
+          )
+        ) : null}
+      </div>
+
+      {openSession ? (
+        <div className="flex flex-col justify-between gap-3 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-2.5">
+            <ClipboardCheck
+              className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <div className="text-sm">
+              <p className="font-medium text-teal-950">
+                {COPY.opname.openSessionBanner(openSession.name)}
+              </p>
+              <p className="text-xs text-teal-800">
+                {COPY.dashboard.startedBy(
+                  openSession.createdBy,
+                  formatDateTime(openSession.createdAt),
+                )}
               </p>
             </div>
           </div>
           <Link
             to={`/opname/${openSession.id}`}
-            className="inline-flex items-center gap-1 self-start rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 sm:self-auto"
+            className="inline-flex min-h-10 items-center gap-1 self-start rounded-md bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 sm:self-auto"
           >
-            <span>Open workspace</span>
+            <span>{COPY.opname.openWorkspace}</span>
             <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </Link>
         </div>
@@ -133,8 +181,8 @@ export function OpnameListPage() {
           <div className="p-4">
             <EmptyState
               icon={ClipboardCheck}
-              title="No opname sessions"
-              description="Start a stock opname session to record physical counts and reconcile stock."
+              title={COPY.opname.emptyListTitle}
+              description={COPY.opname.emptyListDesc}
             />
           </div>
         ) : (
@@ -144,22 +192,22 @@ export function OpnameListPage() {
                 <thead className="bg-slate-50 text-xs font-medium text-slate-500">
                   <tr>
                     <th scope="col" className="px-4 py-2.5 text-left">
-                      Session
+                      {COPY.table.session}
                     </th>
                     <th scope="col" className="px-4 py-2.5 text-left">
-                      Status
+                      {COPY.table.status}
                     </th>
                     <th scope="col" className="px-4 py-2.5 text-left">
-                      Created By
+                      {COPY.table.createdBy}
                     </th>
                     <th scope="col" className="px-4 py-2.5 text-left">
-                      Created At
+                      {COPY.table.createdAt}
                     </th>
                     <th scope="col" className="px-4 py-2.5 text-left">
-                      Completed
+                      {COPY.table.completedAt}
                     </th>
                     <th scope="col" className="px-4 py-2.5 text-right">
-                      Workspace
+                      {COPY.table.action}
                     </th>
                   </tr>
                 </thead>
@@ -169,21 +217,21 @@ export function OpnameListPage() {
                       key={session.id}
                       className={
                         session.status === 'OPEN'
-                          ? 'bg-indigo-50/40 hover:bg-indigo-50/70'
+                          ? 'bg-teal-50/40 hover:bg-teal-50/70'
                           : 'hover:bg-slate-50/80'
                       }
                     >
                       <td className="px-4 py-3 font-medium text-slate-900">
                         <Link
                           to={`/opname/${session.id}`}
-                          className="text-indigo-600 hover:text-indigo-800 hover:underline"
+                          className="text-teal-700 hover:text-teal-900 hover:underline"
                         >
                           {session.name}
                         </Link>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <StatusBadge tone={SESSION_TONE[session.status]}>
-                          {session.status}
+                          {COPY.opnameStatus[session.status]}
                         </StatusBadge>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-700">
@@ -200,9 +248,11 @@ export function OpnameListPage() {
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <Link
                           to={`/opname/${session.id}`}
-                          className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
+                          className="text-xs font-medium text-teal-700 hover:text-teal-900"
                         >
-                          {session.status === 'OPEN' ? 'Continue count' : 'View details'}
+                          {session.status === 'OPEN'
+                            ? COPY.opname.continueCount
+                            : COPY.opname.viewDetails}
                         </Link>
                       </td>
                     </tr>
@@ -225,8 +275,8 @@ export function OpnameListPage() {
 
       <ModalDialog
         open={createOpen}
-        title="Start Opname Session"
-        description="Only one opname session can be OPEN at a time."
+        title={COPY.opname.createModalTitle}
+        description={COPY.opname.createModalDesc}
         onClose={() => {
           setCreateOpen(false);
         }}
@@ -244,16 +294,19 @@ export function OpnameListPage() {
           <ProblemBanner error={createMutation.error} />
 
           <div>
-            <label htmlFor="opname-session-name" className="block text-sm font-medium text-slate-700">
-              Session Name
+            <label
+              htmlFor="opname-session-name"
+              className="block text-sm font-medium text-slate-700"
+            >
+              {COPY.opname.sessionNameLabel}
             </label>
             <input
               id="opname-session-name"
               type="text"
-              placeholder="Q4 Warehouse Cycle Count"
+              placeholder={COPY.opname.sessionNamePlaceholder}
               {...register('name')}
               aria-invalid={Boolean(errors.name)}
-              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/20 focus:outline-none"
+              className="mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20 focus:outline-none"
             />
             {errors.name ? (
               <p className="mt-1 text-xs text-rose-600">{errors.name.message}</p>
@@ -267,16 +320,16 @@ export function OpnameListPage() {
                 setCreateOpen(false);
               }}
               disabled={createMutation.isPending}
-              className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="min-h-10 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              Cancel
+              {COPY.common.cancel}
             </button>
             <button
               type="submit"
               disabled={createMutation.isPending}
-              className="rounded-md bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+              className="min-h-10 rounded-md bg-teal-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
             >
-              {createMutation.isPending ? 'Starting...' : 'Start session'}
+              {createMutation.isPending ? COPY.opname.creating : COPY.opname.createSubmit}
             </button>
           </div>
         </form>

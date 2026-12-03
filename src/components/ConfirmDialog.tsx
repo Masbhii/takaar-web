@@ -1,3 +1,4 @@
+import { COPY } from '../copy/id';
 import { ModalDialog } from './ModalDialog';
 import { ProblemBanner } from './ProblemBanner';
 
@@ -6,7 +7,7 @@ interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel: string;
-  tone?: 'indigo' | 'rose';
+  tone?: 'teal' | 'rose';
   isPending?: boolean;
   error?: unknown;
   onCancel: () => void;
@@ -18,7 +19,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  tone = 'indigo',
+  tone = 'teal',
   isPending = false,
   error,
   onCancel,
@@ -27,7 +28,7 @@ export function ConfirmDialog({
   const buttonStyle =
     tone === 'rose'
       ? 'bg-rose-600 hover:bg-rose-700 focus-visible:outline-rose-600'
-      : 'bg-indigo-600 hover:bg-indigo-700 focus-visible:outline-indigo-600';
+      : 'bg-teal-700 hover:bg-teal-800 focus-visible:outline-teal-700';
 
   return (
     <ModalDialog open={open} title={title} onClose={onCancel} maxWidthClassName="max-w-md">
@@ -39,17 +40,17 @@ export function ConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={isPending}
-            className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60"
+            className="min-h-10 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-60"
           >
-            Cancel
+            {COPY.common.cancel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             disabled={isPending}
-            className={`rounded-md px-3.5 py-2 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${buttonStyle}`}
+            className={`min-h-10 rounded-md px-3.5 py-2 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${buttonStyle}`}
           >
-            {isPending ? 'Working...' : confirmLabel}
+            {isPending ? COPY.common.working : confirmLabel}
           </button>
         </div>
       </div>

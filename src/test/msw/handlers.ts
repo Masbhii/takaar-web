@@ -6,6 +6,8 @@ import type {
   LoginRequest,
   MovementLedgerResponse,
   OpnameSessionResponse,
+  SkuPrefixResponse,
+  UnitResponse,
 } from '../../api/types';
 import { createTestJwt } from '../jwtHelper';
 
@@ -128,6 +130,56 @@ export const SAMPLE_AUDITS: ItemAuditResponse[] = [
   },
 ];
 
+export const SAMPLE_SKU_PREFIXES: SkuPrefixResponse[] = [
+  {
+    id: 1,
+    code: 'MKR',
+    name: 'Markers & Pens',
+    nextNumber: 1,
+    nextPreview: 'MKR-001',
+    active: true,
+    createdAt: '2026-11-01T08:00:00Z',
+    updatedAt: '2026-11-01T08:00:00Z',
+  },
+  {
+    id: 2,
+    code: 'OLD',
+    name: 'Legacy Archive',
+    nextNumber: 12,
+    nextPreview: 'OLD-012',
+    active: false,
+    createdAt: '2026-10-01T08:00:00Z',
+    updatedAt: '2026-11-10T08:00:00Z',
+  },
+];
+
+export const SAMPLE_UNITS: UnitResponse[] = [
+  {
+    id: 1,
+    code: 'pcs',
+    name: 'Pieces',
+    active: true,
+    createdAt: '2026-11-01T08:00:00Z',
+    updatedAt: '2026-11-01T08:00:00Z',
+  },
+  {
+    id: 2,
+    code: 'roll',
+    name: 'Roll',
+    active: true,
+    createdAt: '2026-11-01T08:00:00Z',
+    updatedAt: '2026-11-01T08:00:00Z',
+  },
+  {
+    id: 3,
+    code: 'kg',
+    name: 'Kilogram',
+    active: true,
+    createdAt: '2026-11-01T08:00:00Z',
+    updatedAt: '2026-11-01T08:00:00Z',
+  },
+];
+
 export const handlers = [
   http.get(`${API_BASE}/actuator/health`, () => {
     return HttpResponse.json({ status: 'UP' });
@@ -135,10 +187,28 @@ export const handlers = [
 
   http.post(`${API_BASE}/api/v1/auth/login`, async ({ request }) => {
     const body = (await request.json()) as Partial<LoginRequest>;
-    if (body.username === 'admin' && body.password === 'admin123') {
-      const exp = Math.floor(Date.now() / 1000) + 3600;
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+
+    if (
+      body.username === 'admin' &&
+      (body.password === 'admin123' || body.password === 'admin-dev-password')
+    ) {
       return HttpResponse.json({
         accessToken: createTestJwt({ sub: 'admin', role: 'ADMIN', exp }),
+        tokenType: 'Bearer',
+        expiresInSeconds: 3600,
+      });
+    }
+    if (body.username === 'staff' && body.password === 'staff-dev-password') {
+      return HttpResponse.json({
+        accessToken: createTestJwt({ sub: 'staff', role: 'STAFF', exp }),
+        tokenType: 'Bearer',
+        expiresInSeconds: 3600,
+      });
+    }
+    if (body.username === 'viewer' && body.password === 'viewer-dev-password') {
+      return HttpResponse.json({
+        accessToken: createTestJwt({ sub: 'viewer', role: 'VIEWER', exp }),
         tokenType: 'Bearer',
         expiresInSeconds: 3600,
       });
@@ -234,5 +304,29 @@ export const handlers = [
 
   http.get(`${API_BASE}/api/v1/opname/sessions`, () => {
     return HttpResponse.json({ items: SAMPLE_OPNAME_SESSIONS, nextCursor: null });
+  }),
+
+  http.get(`${API_BASE}/api/v1/sku-prefixes`, ({ request }) => {
+    const url = new URL(request.url);
+    const active = url.searchParams.get('active');
+    const filtered =
+      active === 'true'
+        ? SAMPLE_SKU_PREFIXES.filter((p) => p.active)
+        : active === 'false'
+          ? SAMPLE_SKU_PREFIXES.filter((p) => !p.active)
+          : SAMPLE_SKU_PREFIXES;
+    return HttpResponse.json(filtered);
+  }),
+
+  http.get(`${API_BASE}/api/v1/units`, ({ request }) => {
+    const url = new URL(request.url);
+    const active = url.searchParams.get('active');
+    const filtered =
+      active === 'true'
+        ? SAMPLE_UNITS.filter((u) => u.active)
+        : active === 'false'
+          ? SAMPLE_UNITS.filter((u) => !u.active)
+          : SAMPLE_UNITS;
+    return HttpResponse.json(filtered);
   }),
 ];

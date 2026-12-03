@@ -3,14 +3,16 @@ export function formatDateTime(isoString: string): string {
   if (Number.isNaN(date.getTime())) {
     return isoString;
   }
-  return new Intl.DateTimeFormat('en-US', {
+  const formatted = new Intl.DateTimeFormat('id-ID', {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
+    timeZone: 'Asia/Jakarta',
   }).format(date);
+  return `${formatted} WIB`;
 }
 
 export function formatSignedDelta(delta: number): string {

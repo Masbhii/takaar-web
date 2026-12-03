@@ -1,4 +1,4 @@
-import { apiRequest, type ApiResponse } from '../client';
+import { apiRequest, apiRequestBlob, type ApiResponse } from '../client';
 import type {
   CreateMovementRequest,
   MovementLedgerResponse,
@@ -29,6 +29,31 @@ export async function listMovements(
     },
   });
   return response.data;
+}
+
+export interface ExportMovementsCsvParams {
+  itemId?: number;
+  type?: MovementType;
+  from?: string;
+  to?: string;
+}
+
+export async function exportMovementsCsv(
+  params: ExportMovementsCsvParams = {},
+): Promise<ApiResponse<Blob>> {
+  return apiRequestBlob(
+    '/api/v1/movements/export.csv',
+    {
+      method: 'GET',
+      query: {
+        itemId: params.itemId,
+        type: params.type,
+        from: params.from,
+        to: params.to,
+      },
+    },
+    'text/csv, application/problem+json',
+  );
 }
 
 export async function createItemMovement(

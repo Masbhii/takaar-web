@@ -8,6 +8,8 @@ import { apiRequest } from '../../api/client';
 import { AppRoutes } from '../../App';
 import { AuthProvider } from '../../auth/AuthContext';
 import { TOKEN_STORAGE_KEY } from '../../auth/authContextStore';
+import { ToastProvider } from '../../components/ToastContext';
+import { COPY } from '../../copy/id';
 import { createTestJwt } from '../../test/jwtHelper';
 import { server } from '../../test/msw/server';
 
@@ -21,11 +23,13 @@ function renderTestApp(initialEntries: string[] = ['/']) {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <MemoryRouter initialEntries={initialEntries}>
-          <AppRoutes />
-        </MemoryRouter>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={initialEntries}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AuthProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -35,39 +39,40 @@ describe('Authentication and route protection', () => {
     const user = userEvent.setup();
     renderTestApp(['/login']);
 
-    await user.type(screen.getByLabelText('Username'), 'admin');
-    await user.type(screen.getByLabelText('Password'), 'admin123');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.type(screen.getByLabelText(COPY.auth.usernameLabel), 'admin');
+    await user.type(screen.getByLabelText(COPY.auth.passwordLabel), 'admin123');
+    await user.click(screen.getByRole('button', { name: COPY.auth.submit }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: COPY.pages.home.title, level: 1 }),
+      ).toBeInTheDocument();
     });
 
     expect(screen.getByText('admin')).toBeInTheDocument();
-    expect(screen.getByText('ADMIN')).toBeInTheDocument();
-    expect(await screen.findByText('API Online')).toBeInTheDocument();
+    expect(screen.getByText(COPY.roles.ADMIN)).toBeInTheDocument();
+    expect(await screen.findByText(COPY.health.online)).toBeInTheDocument();
     expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).not.toBeNull();
   });
 
-  it('shows RFC 9457 UNAUTHENTICATED banner on invalid credentials', async () => {
+  it('shows plain Indonesian UNAUTHENTICATED banner on invalid credentials', async () => {
     const user = userEvent.setup();
     renderTestApp(['/login']);
 
-    await user.type(screen.getByLabelText('Username'), 'admin');
-    await user.type(screen.getByLabelText('Password'), 'wrong-password');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.type(screen.getByLabelText(COPY.auth.usernameLabel), 'admin');
+    await user.type(screen.getByLabelText(COPY.auth.passwordLabel), 'wrong-password');
+    await user.click(screen.getByRole('button', { name: COPY.auth.submit }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Invalid credentials');
-    expect(alert).toHaveTextContent('UNAUTHENTICATED');
-    expect(alert).toHaveTextContent('Username or password is incorrect.');
+    expect(alert).toHaveAttribute('data-error-code', 'UNAUTHENTICATED');
+    expect(alert).toHaveTextContent(COPY.errors.byCode.UNAUTHENTICATED.title);
     expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
   });
 
   it('redirects unauthenticated users to /login', async () => {
     renderTestApp(['/items']);
 
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: COPY.auth.submit })).toBeInTheDocument();
   });
 
   it('redirects to /login and clears storage when stored JWT is expired', async () => {
@@ -78,9 +83,9 @@ describe('Authentication and route protection', () => {
     });
     sessionStorage.setItem(TOKEN_STORAGE_KEY, expiredJwt);
 
-    renderTestApp(['/']);
+    renderTestApp(['/app']);
 
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: COPY.auth.submit })).toBeInTheDocument();
     expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
   });
 
@@ -92,8 +97,10 @@ describe('Authentication and route protection', () => {
     });
     sessionStorage.setItem(TOKEN_STORAGE_KEY, validJwt);
 
-    renderTestApp(['/']);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    renderTestApp(['/app']);
+    expect(
+      await screen.findByRole('heading', { name: COPY.pages.home.title, level: 1 }),
+    ).toBeInTheDocument();
 
     server.use(
       http.get('http://localhost:8080/api/v1/items/999', () => {
@@ -117,11 +124,11 @@ describe('Authentication and route protection', () => {
       await expect(apiRequest('/api/v1/items/999')).rejects.toThrow('Token expired.');
     });
 
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: COPY.auth.submit })).toBeInTheDocument();
     expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
   });
 
-  it('signs out cleanly when clicking Sign out', async () => {
+  it('signs out cleanly when clicking Keluar', async () => {
     const user = userEvent.setup();
     const validJwt = createTestJwt({
       sub: 'viewer1',
@@ -130,12 +137,12 @@ describe('Authentication and route protection', () => {
     });
     sessionStorage.setItem(TOKEN_STORAGE_KEY, validJwt);
 
-    renderTestApp(['/']);
-    expect(await screen.findByText('VIEWER')).toBeInTheDocument();
+    renderTestApp(['/app']);
+    expect(await screen.findByText(COPY.roles.VIEWER)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Sign out/i }));
+    await user.click(screen.getByRole('button', { name: COPY.nav.signOut }));
 
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: COPY.auth.submit })).toBeInTheDocument();
     expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
   });
 });

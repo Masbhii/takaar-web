@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { COPY } from '../copy/id';
 
 interface ModalDialogProps {
   open: boolean;
@@ -83,7 +84,7 @@ export function ModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -93,7 +94,7 @@ export function ModalDialog({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`relative z-10 w-full ${maxWidthClassName} max-h-[90vh] overflow-y-auto rounded-lg border border-slate-200 bg-white focus:outline-none`}
+        className={`relative z-10 w-full ${maxWidthClassName} max-h-[90vh] overflow-y-auto rounded-t-xl border border-slate-200 bg-white focus:outline-none sm:rounded-lg`}
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
           <div className="min-w-0">
@@ -109,8 +110,8 @@ export function ModalDialog({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close dialog"
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+            aria-label={COPY.common.closeDialog}
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>

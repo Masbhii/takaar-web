@@ -202,9 +202,10 @@ export async function apiRequest<T>(
 export async function apiRequestBlob(
   path: string,
   options: ApiRequestOptions = {},
+  accept = 'application/pdf, application/problem+json',
 ): Promise<ApiResponse<Blob>> {
   const url = buildUrl(path, options.query);
-  const headers = buildHeaders(options, 'application/pdf, application/problem+json');
+  const headers = buildHeaders(options, accept);
 
   const response = await fetch(url, {
     method: options.method ?? 'GET',
